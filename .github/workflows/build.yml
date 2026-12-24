@@ -8,11 +8,9 @@ on:
 jobs:
   build:
     runs-on: macos-latest
-    env:
-      THEOS: ${{ runner.temp }}/theos
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
 
       - name: Select Xcode
         run: |
@@ -32,6 +30,8 @@ jobs:
       - name: Install Theos
         run: |
           set -euo pipefail
+          THEOS="$RUNNER_TEMP/theos"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
           if [ ! -f "$THEOS/makefiles/common.mk" ]; then
             rm -rf "$THEOS"
             git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
@@ -86,7 +86,7 @@ jobs:
           lipo -info dist/VexTok.dylib
 
       - name: Upload VexTok.dylib
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: VexTok.dylib
           path: dist/VexTok.dylib
