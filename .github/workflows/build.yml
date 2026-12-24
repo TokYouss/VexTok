@@ -2,12 +2,15 @@ name: Build VexTok
 
 on:
   push:
+    branches:
+      - main
   pull_request:
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: macos-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,6 +30,12 @@ jobs:
           brew install ldid xz make
           echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
 
+      - name: Cache Theos
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/theos
+          key: theos-${{ runner.os }}-v1
+
       - name: Install Theos
         run: |
           set -euo pipefail
@@ -37,24 +46,32 @@ jobs:
             git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
           fi
 
+      - name: Cache iOS 16.5 SDK
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/sdk-cache
+          key: iphoneos-sdk-16.5-146e41f-v1
+
       - name: Install iOS 16.5 SDK
         run: |
           set -euo pipefail
-          mkdir -p "$THEOS/sdks"
-          if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
+          SDK_DIR="$RUNNER_TEMP/sdk-cache"
+          mkdir -p "$SDK_DIR" "$THEOS/sdks"
+          if [ ! -d "$SDK_DIR/iPhoneOS16.5.sdk" ]; then
             curl -fsSL -o "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz" \
               https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz
-            tar -xJf "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz" -C "$THEOS/sdks"
+            tar -xJf "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz" -C "$SDK_DIR"
           fi
-          if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
-            sdk_path="$(find "$THEOS/sdks" -maxdepth 3 -type d -name 'iPhoneOS16.5.sdk' | head -n 1)"
+          if [ ! -d "$SDK_DIR/iPhoneOS16.5.sdk" ]; then
+            sdk_path="$(find "$SDK_DIR" -maxdepth 3 -type d -name 'iPhoneOS16.5.sdk' | head -n 1)"
             if [ -z "$sdk_path" ]; then
               echo "iPhoneOS16.5.sdk was not extracted" >&2
-              find "$THEOS/sdks" -maxdepth 3 -type d >&2
+              find "$SDK_DIR" -maxdepth 3 -type d >&2
               exit 1
             fi
-            mv "$sdk_path" "$THEOS/sdks/iPhoneOS16.5.sdk"
+            mv "$sdk_path" "$SDK_DIR/iPhoneOS16.5.sdk"
           fi
+          ln -sfn "$SDK_DIR/iPhoneOS16.5.sdk" "$THEOS/sdks/iPhoneOS16.5.sdk"
           test -d "$THEOS/sdks/iPhoneOS16.5.sdk"
 
       - name: Build VexTok.dylib
