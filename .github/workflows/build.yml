@@ -1,0 +1,94 @@
+name: Build VexTok
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    env:
+      THEOS: ${{ runner.temp }}/theos
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode.app/Contents/Developer ]; then
+            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          fi
+          xcodebuild -version
+          xcode-select -p
+
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          brew install ldid xz make
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: Install Theos
+        run: |
+          set -euo pipefail
+          if [ ! -f "$THEOS/makefiles/common.mk" ]; then
+            rm -rf "$THEOS"
+            git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+          fi
+
+      - name: Install iOS 16.5 SDK
+        run: |
+          set -euo pipefail
+          mkdir -p "$THEOS/sdks"
+          if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
+            curl -fsSL -o "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz" \
+              https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz
+            tar -xJf "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz" -C "$THEOS/sdks"
+          fi
+          if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
+            sdk_path="$(find "$THEOS/sdks" -maxdepth 3 -type d -name 'iPhoneOS16.5.sdk' | head -n 1)"
+            if [ -z "$sdk_path" ]; then
+              echo "iPhoneOS16.5.sdk was not extracted" >&2
+              find "$THEOS/sdks" -maxdepth 3 -type d >&2
+              exit 1
+            fi
+            mv "$sdk_path" "$THEOS/sdks/iPhoneOS16.5.sdk"
+          fi
+          test -d "$THEOS/sdks/iPhoneOS16.5.sdk"
+
+      - name: Build VexTok.dylib
+        shell: bash
+        run: |
+          set -euo pipefail
+          make FINALPACKAGE=1 DEBUG=0
+          mkdir -p dist
+          if [ -f .theos/obj/VexTok.dylib ]; then
+            cp .theos/obj/VexTok.dylib dist/VexTok.dylib
+          elif [ -f .theos/obj/debug/VexTok.dylib ]; then
+            cp .theos/obj/debug/VexTok.dylib dist/VexTok.dylib
+          else
+            slices=()
+            while IFS= read -r -d '' slice; do
+              slices+=("$slice")
+            done < <(find .theos -name 'VexTok.dylib' -print0)
+            if [ "${#slices[@]}" -eq 0 ]; then
+              echo "VexTok.dylib was not produced" >&2
+              find .theos -type f >&2 || true
+              exit 1
+            fi
+            if [ "${#slices[@]}" -eq 1 ]; then
+              cp "${slices[0]}" dist/VexTok.dylib
+            else
+              lipo -create "${slices[@]}" -output dist/VexTok.dylib
+            fi
+          fi
+          lipo -info dist/VexTok.dylib
+
+      - name: Upload VexTok.dylib
+        uses: actions/upload-artifact@v7
+        with:
+          name: VexTok.dylib
+          path: dist/VexTok.dylib
+          if-no-files-found: error
+          archive: false

@@ -1,0 +1,9 @@
+Package: com.vextok.mod
+Name: VexTok
+Version: 1.0.0
+Architecture: iphoneos-arm64
+Description: Settings skeleton injected into TikTok
+Maintainer: VexTok <vextok@localhost>
+Author: VexTok
+Section: Tweaks
+Depends: firmware (>= 15.0)
